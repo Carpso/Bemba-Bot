@@ -109,7 +109,7 @@ insert into dictionary_entries (english, bemba, phonetic, part_of_speech, catego
 ('market', 'Musika', '/muːˈsiːkɑː/', 'noun', 'directions', 'I am going to the market', 'Ndeeya ku musika.', 'Marketplace', array['katuba', 'maakat']),
 ('road', 'Inshila', '/iːnˈʃiːlɑː/', 'noun', 'directions', 'This road leads to town', 'Inshila iyi yakuya ku tauni.', 'Path/street', array['nshila', 'musebo']),
 ('house', 'Inyanda', '/iːˈɲɑːndɑː/', 'noun', 'directions', 'My house is white', 'Inyanda yandi ni ubuta.', 'Home/building', array['anda', 'nyanda']),
-('home', 'Pa maka', '/pɑː ˈmɑːkɑː/', 'noun', 'directions', 'I am going home', 'Ndeeya pa maka.', "One's residence", array['kayo', 'pamaka']),
+('home', 'Pa maka', '/pɑː ˈmɑːkɑː/', 'noun', 'directions', 'I am going home', 'Ndeeya pa maka.', 'One''s residence', array['kayo', 'pamaka']),
 
 -- Verbs
 ('to eat', 'Ukulya', '/uːˈkuːʎɑː/', 'verb', 'verbs', 'I want to eat nshima', 'Ndefwaya ukulya inshima.', 'Regular verb', array['kulya', 'lya']),
