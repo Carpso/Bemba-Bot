@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "75398439555",
+    "project_id": "bemba-bot",
+    "storage_bucket": "bemba-bot.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:75398439555:android:a9655fd8b86c1f381ab1b6",
+        "android_client_info": {
+          "package_name": "com.bembabot.bembabot"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyB4IpBfJKTPhiuPGoOkOyWPm67yDOisNIY"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

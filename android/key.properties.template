@@ -1,0 +1,6 @@
+# Copy this to key.properties and fill in your keystore details
+# Generate a keystore with: keytool -genkey -v -keystore bembabot-keystore.jks -alias bembabot -keyalg RSA -keysize 2048 -validity 10000
+storeFile=../bembabot-keystore.jks
+storePassword=your-store-password
+keyAlias=bembabot
+keyPassword=your-key-password
