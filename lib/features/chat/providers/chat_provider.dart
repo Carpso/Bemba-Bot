@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
+import '../../../core/ml/ml_engine.dart';
 import '../data/chat_repository.dart';
 import '../data/models/chat_message.dart';
 
@@ -54,9 +56,17 @@ class ChatNotifier extends StateNotifier<ChatState> {
   final ChatRepository _repository;
   final _uuid = const Uuid();
   final _supabase = Supabase.instance.client;
+  late final MLEngine _mlEngine;
   String? _sessionId;
 
-  ChatNotifier(this._repository) : super(const ChatState(messages: []));
+  ChatNotifier(this._repository) : super(const ChatState(messages: [])) {
+    _mlEngine = mlEngineProvider.instance;
+    _initML();
+  }
+
+  Future<void> _initML() async {
+    await _mlEngine.initialize();
+  }
 
   Future<void> loadHistory() async {
     final history = await _repository.loadHistory();
@@ -107,31 +117,46 @@ class ChatNotifier extends StateNotifier<ChatState> {
     );
 
     try {
-      final userId = _supabase.auth.currentUser?.id;
-      if (userId == null) throw Exception('User not authenticated');
-
       final count = await _repository.getMessageCount();
       if (count >= 20 && !state.isPremium) {
         state = state.copyWith(isLimitReached: true);
         return;
       }
 
-      _sessionId ??= _uuid.v4();
+      final localResult = await _mlEngine.processLocally(text.trim());
 
-      final response = await _supabase.functions.invoke(
-        'chatbot',
-        method: HttpMethod.post,
-        body: {
-          'message': text.trim(),
-          'user_id': userId,
-          'session_id': _sessionId,
-        },
-      );
+      String reply;
 
-      final data = response.data as Map<String, dynamic>;
-      final reply = data['response'] as String;
+      if (localResult != null) {
+        reply = localResult.response;
 
-      await _repository.incrementMessageCount();
+        await _repository.incrementMessageCount();
+      } else {
+        reply = _mlEngine.getLocalFallback(text.trim());
+        if (reply.isNotEmpty) {
+          await _repository.incrementMessageCount();
+        } else {
+          final userId = _supabase.auth.currentUser?.id;
+          if (userId == null) throw Exception('User not authenticated');
+
+          _sessionId ??= _uuid.v4();
+
+          final response = await _supabase.functions.invoke(
+            'chatbot',
+            method: HttpMethod.post,
+            body: {
+              'message': text.trim(),
+              'user_id': userId,
+              'session_id': _sessionId,
+            },
+          );
+
+          final data = response.data as Map<String, dynamic>;
+          reply = data['response'] as String;
+
+          await _repository.incrementMessageCount();
+        }
+      }
 
       final botMessage = ChatMessage(
         id: _uuid.v4(),
@@ -149,10 +174,15 @@ class ChatNotifier extends StateNotifier<ChatState> {
     } catch (e) {
       debugPrint('Chat error: $e');
 
+      final localFallback = _mlEngine.getLocalFallback(text.trim());
+      final fallbackText = localFallback.isNotEmpty
+          ? localFallback
+          : 'Njelelwa, nalibeleka. Napauleni panono.\n'
+              'Sorry, I encountered an error. Please try again.';
+
       final errorMessage = ChatMessage(
         id: _uuid.v4(),
-        text: 'Njelelwa, nalibeleka. Napauleni panono.\n'
-            'Sorry, I encountered an error. Please try again.',
+        text: fallbackText,
         sender: MessageSender.bot,
         timestamp: DateTime.now(),
       );
