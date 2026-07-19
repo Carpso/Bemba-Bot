@@ -121,6 +121,25 @@ function formatDictionaryResponse(entry: DictionaryEntry, word: string): string 
   return response;
 }
 
+async function logSuggestion(
+  supabase: ReturnType<typeof createClient>,
+  userId: string,
+  originalMessage: string,
+  englishText: string | null,
+): Promise<void> {
+  try {
+    await supabase.from("dictionary_suggestions").insert({
+      user_id: userId,
+      english: englishText || originalMessage,
+      context: originalMessage,
+      source: "chat",
+      status: "pending",
+    }).maybeSingle();
+  } catch {
+    // silently fail — suggestions are non-critical
+  }
+}
+
 serve(async (req: Request) => {
   if (req.method !== "POST") {
     return new Response(JSON.stringify({ error: "Method not allowed" }), {
@@ -184,10 +203,12 @@ serve(async (req: Request) => {
           const fallbackEnglish = generateFallbackResponse(englishText);
           response = await translateText(fallbackEnglish, "en", "bem", googleApiKey);
           method = "translation";
+          await logSuggestion(supabase, user_id, message, englishText);
         }
       } else {
         response = getBembaFallback();
         method = "translation";
+        await logSuggestion(supabase, user_id, message, null);
       }
     }
 

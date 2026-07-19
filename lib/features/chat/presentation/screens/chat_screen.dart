@@ -8,6 +8,7 @@ import '../widgets/message_bubble.dart';
 import '../widgets/chat_input.dart';
 import '../widgets/quick_replies.dart';
 import '../../../dictionary/presentation/screens/dictionary_screen.dart';
+import '../../../dictionary/presentation/widgets/suggest_word_dialog.dart';
 
 class ChatScreen extends ConsumerStatefulWidget {
   const ChatScreen({super.key});
@@ -115,10 +116,32 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                   onSelected: (v) {
                     if (v == 'clear') ref.read(chatProvider.notifier).clearChat();
                     if (v == 'premium') context.push('/subscription');
+                    if (v == 'suggest') {
+                      showDialog(
+                        context: context,
+                        builder: (_) => const SuggestWordDialog(),
+                      );
+                    }
                   },
                   itemBuilder: (_) => [
-                    const PopupMenuItem(value: 'clear', child: Text('Clear chat')),
-                    const PopupMenuItem(value: 'premium', child: Text('Premium')),
+                    const PopupMenuItem(value: 'suggest', child: ListTile(
+                      leading: Icon(Icons.lightbulb_outline),
+                      title: Text('Suggest a word'),
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                    )),
+                    const PopupMenuItem(value: 'clear', child: ListTile(
+                      leading: Icon(Icons.delete_outline),
+                      title: Text('Clear chat'),
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                    )),
+                    const PopupMenuItem(value: 'premium', child: ListTile(
+                      leading: Icon(Icons.star_outline),
+                      title: Text('Premium'),
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                    )),
                   ],
                 ),
               ],
@@ -129,6 +152,16 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                 fontWeight: FontWeight.w600,
                 color: Colors.white,
               )),
+              actions: [
+                IconButton(
+                  icon: const Icon(Icons.add_circle_outline, color: Colors.white),
+                  tooltip: 'Suggest a word',
+                  onPressed: () => showDialog(
+                    context: context,
+                    builder: (_) => const SuggestWordDialog(),
+                  ),
+                ),
+              ],
             ),
       body: IndexedStack(
         index: _currentTab,
