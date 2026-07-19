@@ -36,30 +36,50 @@ class _DictionaryScreenState extends ConsumerState<DictionaryScreen> {
           )
         else if (state.error != null)
           Expanded(
-            child: Center(
-              child: Padding(
-                padding: const EdgeInsets.all(32),
-                child: Text(
-                  'Unable to load dictionary. Check your connection.',
-                  textAlign: TextAlign.center,
-                  style: GoogleFonts.poppins(color: Colors.grey.shade600),
-                ),
+            child: RefreshIndicator(
+              onRefresh: () => ref.read(dictionaryProvider.notifier).loadAll(),
+              child: ListView(
+                children: [
+                  SizedBox(
+                    height: MediaQuery.of(context).size.height * 0.3,
+                    child: Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(32),
+                        child: Text(
+                          'Unable to load dictionary. Check your connection.',
+                          textAlign: TextAlign.center,
+                          style: GoogleFonts.poppins(color: Colors.grey.shade600),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
           )
         else if (state.entries.isEmpty)
           Expanded(
-            child: Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
+            child: RefreshIndicator(
+              onRefresh: () => ref.read(dictionaryProvider.notifier).loadAll(),
+              child: ListView(
                 children: [
-                  Icon(Icons.search_off, size: 64, color: Colors.grey.shade300),
-                  const SizedBox(height: 16),
-                  Text(
-                    'No entries found',
-                    style: GoogleFonts.poppins(
-                      fontSize: 16,
-                      color: Colors.grey.shade500,
+                  SizedBox(
+                    height: MediaQuery.of(context).size.height * 0.3,
+                    child: Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.search_off, size: 64, color: Colors.grey.shade300),
+                          const SizedBox(height: 16),
+                          Text(
+                            'No entries found',
+                            style: GoogleFonts.poppins(
+                              fontSize: 16,
+                              color: Colors.grey.shade500,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ],
@@ -68,12 +88,15 @@ class _DictionaryScreenState extends ConsumerState<DictionaryScreen> {
           )
         else
           Expanded(
-            child: ListView.builder(
-              padding: const EdgeInsets.only(top: 8, bottom: 16),
-              itemCount: state.entries.length,
-              itemBuilder: (context, index) {
-                return DictionaryEntryCard(entry: state.entries[index]);
-              },
+            child: RefreshIndicator(
+              onRefresh: () => ref.read(dictionaryProvider.notifier).loadAll(),
+              child: ListView.builder(
+                padding: const EdgeInsets.only(top: 8, bottom: 16),
+                itemCount: state.entries.length,
+                itemBuilder: (context, index) {
+                  return DictionaryEntryCard(entry: state.entries[index]);
+                },
+              ),
             ),
           ),
       ],

@@ -25,6 +25,9 @@ migrate_working_dir/
 
 # Environment
 .env
+
+# Supabase CLI temp files
+supabase/.temp/
 android/key.properties
 *.jks
 *.keystore

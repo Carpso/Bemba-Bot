@@ -11,7 +11,18 @@ interface ChatRequest {
 
 interface ChatResponse {
   response: string;
-  method: "rule" | "translation";
+  method: "rule" | "translation" | "dictionary";
+}
+
+interface DictionaryEntry {
+  english: string;
+  bemba: string;
+  phonetic: string | null;
+  part_of_speech: string | null;
+  example_english: string | null;
+  example_bemba: string | null;
+  grammatical_notes: string | null;
+  category: string;
 }
 
 async function translateText(
@@ -45,6 +56,69 @@ function findMatchingIntent(
     }
   }
   return null;
+}
+
+function extractSearchTerm(message: string): string | null {
+  const lower = message.toLowerCase().replace(/[?.!,;:]+/g, "").trim();
+
+  const patterns = [
+    /(?:define|meaning of|what does|what is|what's|translate|how do you say|how to say|kuti mwalanda|pilibula|mulefwaya ukwishiba)\s+(?:\w+\s+)*['"]?(\w+(?:\s+\w+)?)['"]?/i,
+    /^(\w+(?:\s+\w+)?)\s+(?:meaning|definition|translate|mu ciBemba|in bemba|mu English|in english)$/i,
+    /(\w+(?:\s+\w+)?)\s*$/,
+  ];
+
+  for (const pattern of patterns) {
+    const match = lower.match(pattern);
+    if (match && match[1]) {
+      const word = match[1].trim();
+      const skipWords = [
+        "define", "meaning", "translate", "what", "how", "you", "the",
+        "this", "that", "hello", "hi", "please", "thanks", "help",
+        "pilibula", "kuti", "mwalanda", "mulefwaya", "ukwishiba",
+        "mu", "ciBemba", "English", "in", "bemba", "english",
+      ];
+      if (word.length > 1 && !skipWords.includes(word)) {
+        return word;
+      }
+    }
+  }
+  return null;
+}
+
+async function searchDictionary(
+  supabase: ReturnType<typeof createClient>,
+  message: string
+): Promise<{ entry: DictionaryEntry; word: string } | null> {
+  const word = extractSearchTerm(message);
+  if (!word) return null;
+
+  const { data, error } = await supabase
+    .rpc("search_dictionary", { p_query: word })
+    .select()
+    .limit(1);
+
+  if (error || !data || data.length === 0) return null;
+
+  const entry = data[0] as DictionaryEntry;
+  return { entry, word };
+}
+
+function formatDictionaryResponse(entry: DictionaryEntry, word: string): string {
+  const phonetic = entry.phonetic ? ` (${entry.phonetic})` : "";
+  const pos = entry.part_of_speech ? ` [${entry.part_of_speech}]` : "";
+
+  let response = `"${entry.english}"${pos} mu ciBemba ni "${entry.bemba}"${phonetic}.`;
+
+  if (entry.example_english && entry.example_bemba) {
+    response += ` Ishibi showilo: "${entry.example_english}" / "${entry.example_bemba}".`;
+  }
+
+  if (entry.grammatical_notes) {
+    response += ` Ifyabukulu: ${entry.grammatical_notes}.`;
+  }
+
+  response += " Bushe mulefwaya ukwishiba fimbi?";
+  return response;
 }
 
 serve(async (req: Request) => {
@@ -82,33 +156,39 @@ serve(async (req: Request) => {
     }
 
     let response: string;
-    let method: "rule" | "translation";
+    let method: "rule" | "translation" | "dictionary";
 
     const matched = findMatchingIntent(message, intents || []);
     if (matched) {
       response = matched;
       method = "rule";
-    } else if (googleApiKey) {
-      const englishText = await translateText(message, "bem", "en", googleApiKey);
+    } else {
+      const dictMatch = await searchDictionary(supabase, message);
+      if (dictMatch) {
+        response = formatDictionaryResponse(dictMatch.entry, dictMatch.word);
+        method = "dictionary";
+      } else if (googleApiKey) {
+        const englishText = await translateText(message, "bem", "en", googleApiKey);
 
-      const englishIntents = intents?.map((i) => ({
-        ...i,
-        keywords: i.keywords.map((k) => k.toLowerCase()),
-      })) || [];
+        const englishIntents = intents?.map((i) => ({
+          ...i,
+          keywords: i.keywords.map((k) => k.toLowerCase()),
+        })) || [];
 
-      const englishMatch = findMatchingIntent(englishText, englishIntents as any);
+        const englishMatch = findMatchingIntent(englishText, englishIntents as any);
 
-      if (englishMatch) {
-        response = englishMatch;
-        method = "rule";
+        if (englishMatch) {
+          response = englishMatch;
+          method = "rule";
+        } else {
+          const fallbackEnglish = generateFallbackResponse(englishText);
+          response = await translateText(fallbackEnglish, "en", "bem", googleApiKey);
+          method = "translation";
+        }
       } else {
-        const fallbackEnglish = generateFallbackResponse(englishText);
-        response = await translateText(fallbackEnglish, "en", "bem", googleApiKey);
+        response = getBembaFallback();
         method = "translation";
       }
-    } else {
-      response = getBembaFallback();
-      method = "translation";
     }
 
     const latencyMs = Math.round(performance.now() - startTime);
