@@ -1,6 +1,5 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
 import '../data/chat_repository.dart';
@@ -53,9 +52,9 @@ class ChatState {
 
 class ChatNotifier extends StateNotifier<ChatState> {
   final ChatRepository _repository;
-  final _http = http.Client();
   final _uuid = const Uuid();
   final _supabase = Supabase.instance.client;
+  String? _sessionId;
 
   ChatNotifier(this._repository) : super(const ChatState(messages: []));
 
@@ -117,13 +116,15 @@ class ChatNotifier extends StateNotifier<ChatState> {
         return;
       }
 
+      _sessionId ??= _uuid.v4();
+
       final response = await _supabase.functions.invoke(
         'chatbot',
         method: HttpMethod.post,
         body: {
           'message': text.trim(),
           'user_id': userId,
-          'session_id': _uuid.v4(),
+          'session_id': _sessionId,
         },
       );
 
@@ -174,9 +175,4 @@ class ChatNotifier extends StateNotifier<ChatState> {
     _addWelcomeMessage();
   }
 
-  @override
-  void dispose() {
-    _http.close();
-    super.dispose();
-  }
 }

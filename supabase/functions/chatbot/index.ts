@@ -11,7 +11,7 @@ interface ChatRequest {
 
 interface ChatResponse {
   response: string;
-  method: "rule" | "translation" | "dictionary";
+  method: "rule" | "translation" | "dictionary" | "llm";
 }
 
 interface DictionaryEntry {
@@ -23,6 +23,12 @@ interface DictionaryEntry {
   example_bemba: string | null;
   grammatical_notes: string | null;
   category: string;
+}
+
+interface LLMConfig {
+  apiKey: string;
+  model: string;
+  baseUrl: string;
 }
 
 async function translateText(
@@ -136,7 +142,124 @@ async function logSuggestion(
       status: "pending",
     }).maybeSingle();
   } catch {
-    // silently fail — suggestions are non-critical
+    // silently fail
+  }
+}
+
+function getLLMConfig(): LLMConfig | null {
+  const apiKey = Deno.env.get("LLM_API_KEY");
+  if (!apiKey) return null;
+  return {
+    apiKey,
+    model: Deno.env.get("LLM_MODEL") || "gpt-4o-mini",
+    baseUrl: Deno.env.get("LLM_BASE_URL") || "https://api.openai.com/v1",
+  };
+}
+
+async function buildConversationHistory(
+  supabase: ReturnType<typeof createClient>,
+  userId: string,
+  sessionId: string,
+  maxMessages: number = 6,
+): Promise<Array<{ role: string; content: string }>> {
+  try {
+    const { data: logs } = await supabase
+      .from("chatbot_logs")
+      .select("user_message, bot_response, created_at")
+      .eq("user_id", userId)
+      .eq("session_id", sessionId)
+      .order("created_at", { ascending: false })
+      .limit(maxMessages);
+
+    if (!logs || logs.length === 0) return [];
+
+    const history: Array<{ role: string; content: string }> = [];
+    for (const log of logs.reverse()) {
+      history.push({ role: "user", content: log.user_message });
+      history.push({ role: "assistant", content: log.bot_response });
+    }
+    return history;
+  } catch {
+    return [];
+  }
+}
+
+async function callLLM(
+  config: LLMConfig,
+  systemPrompt: string,
+  messages: Array<{ role: string; content: string }>,
+): Promise<string> {
+  const body = {
+    model: config.model,
+    messages: [
+      { role: "system", content: systemPrompt },
+      ...messages,
+    ],
+    temperature: 0.7,
+    max_tokens: 500,
+  };
+
+  const res = await fetch(`${config.baseUrl}/chat/completions`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "Authorization": `Bearer ${config.apiKey}`,
+    },
+    body: JSON.stringify(body),
+  });
+
+  if (!res.ok) {
+    const err = await res.text();
+    throw new Error(`LLM error (${res.status}): ${err}`);
+  }
+
+  const data = await res.json();
+  return data.choices[0].message.content.trim();
+}
+
+function buildSystemPrompt(dictionaryEntries: DictionaryEntry[]): string {
+  const dictContext = dictionaryEntries.length > 0
+    ? `\n\nHere is the curated Bemba-English dictionary you can reference:\n${
+        dictionaryEntries.map((e) =>
+          `- ${e.english} → ${e.bemba}${e.phonetic ? ` (${e.phonetic})` : ""}${e.part_of_speech ? ` [${e.part_of_speech}]` : ""}${e.grammaticalNotes ? ` — ${e.grammaticalNotes}` : ""}`
+        ).join("\n")
+      }`
+    : "";
+
+  return `You are BembaBot, a friendly bilingual assistant that speaks English and iciBemba (Bemba). You help users learn, translate, and understand the Bemba language.
+
+RULES:
+1. Respond in the same language the user wrote in. If they write in Bemba, reply in Bemba. If English, reply in English. If mixed, use both.
+2. Keep responses warm, helpful, and concise (2-4 sentences).
+3. When translating, always give the translation first, then explain briefly if helpful.
+4. If the user asks about a word, provide its translation, pronunciation, and a short example sentence.
+5. Encourage users to learn more Bemba phrases.
+6. If you don't know something, say so honestly rather than making it up.${dictContext}
+
+Remember: you are both a dictionary assistant and a friendly conversation partner.` ;
+}
+
+async function getDictionaryContext(
+  supabase: ReturnType<typeof createClient>,
+  message: string,
+  limit: number = 15,
+): Promise<DictionaryEntry[]> {
+  try {
+    const words = message.toLowerCase().split(/\s+/).filter((w) => w.length > 2);
+    if (words.length === 0) return [];
+
+    for (const word of words.slice(0, 3)) {
+      const { data } = await supabase
+        .rpc("search_dictionary", { p_query: word })
+        .select()
+        .limit(limit);
+      if (data && data.length > 0) {
+        return data as DictionaryEntry[];
+      }
+    }
+    return [];
+  } catch {
+    return [];
   }
 }
 
@@ -152,6 +275,7 @@ serve(async (req: Request) => {
 
   try {
     const { message, user_id, session_id }: ChatRequest = await req.json();
+    const currentSessionId = session_id || crypto.randomUUID();
 
     if (!message || !user_id) {
       return new Response(
@@ -175,7 +299,7 @@ serve(async (req: Request) => {
     }
 
     let response: string;
-    let method: "rule" | "translation" | "dictionary";
+    let method: "rule" | "translation" | "dictionary" | "llm";
 
     const matched = findMatchingIntent(message, intents || []);
     if (matched) {
@@ -186,29 +310,60 @@ serve(async (req: Request) => {
       if (dictMatch) {
         response = formatDictionaryResponse(dictMatch.entry, dictMatch.word);
         method = "dictionary";
-      } else if (googleApiKey) {
-        const englishText = await translateText(message, "bem", "en", googleApiKey);
-
-        const englishIntents = intents?.map((i) => ({
-          ...i,
-          keywords: i.keywords.map((k) => k.toLowerCase()),
-        })) || [];
-
-        const englishMatch = findMatchingIntent(englishText, englishIntents as any);
-
-        if (englishMatch) {
-          response = englishMatch;
-          method = "rule";
-        } else {
-          const fallbackEnglish = generateFallbackResponse(englishText);
-          response = await translateText(fallbackEnglish, "en", "bem", googleApiKey);
-          method = "translation";
-          await logSuggestion(supabase, user_id, message, englishText);
-        }
       } else {
-        response = getBembaFallback();
-        method = "translation";
-        await logSuggestion(supabase, user_id, message, null);
+        const llmConfig = getLLMConfig();
+        if (llmConfig) {
+          const [history, dictionaryContext] = await Promise.all([
+            buildConversationHistory(supabase, user_id, currentSessionId),
+            getDictionaryContext(supabase, message),
+          ]);
+
+          const systemPrompt = buildSystemPrompt(dictionaryContext);
+          const conversation = history.concat([
+            { role: "user", content: message },
+          ]);
+
+          try {
+            response = await callLLM(llmConfig, systemPrompt, conversation);
+            method = "llm";
+          } catch (llmError) {
+            // LLM failed — fall back to translation
+            if (googleApiKey) {
+              const englishText = await translateText(message, "bem", "en", googleApiKey);
+              const fallbackEnglish = generateFallbackResponse(englishText);
+              response = await translateText(fallbackEnglish, "en", "bem", googleApiKey);
+              method = "translation";
+              await logSuggestion(supabase, user_id, message, englishText);
+            } else {
+              response = getBembaFallback();
+              method = "translation";
+              await logSuggestion(supabase, user_id, message, null);
+            }
+          }
+        } else if (googleApiKey) {
+          const englishText = await translateText(message, "bem", "en", googleApiKey);
+
+          const englishIntents = intents?.map((i) => ({
+            ...i,
+            keywords: i.keywords.map((k) => k.toLowerCase()),
+          })) || [];
+
+          const englishMatch = findMatchingIntent(englishText, englishIntents as any);
+
+          if (englishMatch) {
+            response = englishMatch;
+            method = "rule";
+          } else {
+            const fallbackEnglish = generateFallbackResponse(englishText);
+            response = await translateText(fallbackEnglish, "en", "bem", googleApiKey);
+            method = "translation";
+            await logSuggestion(supabase, user_id, message, englishText);
+          }
+        } else {
+          response = getBembaFallback();
+          method = "translation";
+          await logSuggestion(supabase, user_id, message, null);
+        }
       }
     }
 
@@ -216,7 +371,7 @@ serve(async (req: Request) => {
 
     await supabase.from("chatbot_logs").insert({
       user_id,
-      session_id: session_id || crypto.randomUUID(),
+      session_id: currentSessionId,
       user_message: message,
       bot_response: response,
       method,
